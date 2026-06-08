@@ -1,0 +1,66 @@
+import whisper
+import sounddevice as sd
+import numpy as np
+import scipy.io.wavfile as wav
+import requests
+import pyttsx3
+import tempfile
+import os
+
+# Configurações
+OLLAMA_URL = "http://localhost:11434/api/generate"
+MODEL = "llama3.2:3b"
+SAMPLE_RATE = 16000
+DURACAO = 5  # segundos de gravação
+
+# Inicializa voz e whisper
+engine = pyttsx3.init()
+engine.setProperty('rate', 150)
+modelo_whisper = whisper.load_model("small")  # ou "medium" pra português melhor
+
+def gravar_audio():
+    print("Ouvindo... fale agora!")
+    audio = sd.rec(int(DURACAO * SAMPLE_RATE), samplerate=SAMPLE_RATE, channels=1, dtype='float32')
+    sd.wait()
+    return audio.flatten()
+
+def transcrever(audio):
+    with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
+        wav.write(f.name, SAMPLE_RATE, (audio * 32767).astype(np.int16))
+        resultado = modelo_whisper.transcribe(f.name, language="pt")
+        os.unlink(f.name)
+    return resultado["text"].strip()
+
+def perguntar_ollama(texto):
+    resposta = requests.post(OLLAMA_URL, json={
+        "model": MODEL,
+        "prompt": f"Responda em português de forma curta e direta: {texto}",
+        "stream": False
+    })
+    return resposta.json()["response"]
+
+def falar(texto):
+    print(f"Jarvis: {texto}")
+    engine.say(texto)
+    engine.runAndWait()
+
+# Loop principal
+print("=== JARVIS ATIVO ===")
+falar("Olá! Jarvis online. Como posso ajudar?")
+
+while True:
+    input("\n[Enter para falar]")
+    audio = gravar_audio()
+    texto = transcrever(audio)
+    print(f"Você disse: {texto}")
+    
+    if not texto:
+        falar("Não entendi, tente novamente.")
+        continue
+    
+    if "desligar" in texto.lower():
+        falar("Encerrando. Até logo!")
+        break
+    
+    resposta = perguntar_ollama(texto)
+    falar(resposta)
